@@ -1,0 +1,1 @@
+ jobRepository.refreshJob(jobId) calls GET /jobs/{jobId} which returns JobResponse — that doesn't include capture_config per the API spec

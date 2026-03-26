@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vizbot — Field Operations Platform</title>
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+
+<div class="app">
+  <!-- Sidebar -->
+  <div class="sidebar">
+    <div class="sidebar-logo">
+      <div class="sidebar-mark">V</div>
+      <span class="sidebar-name">Vizbot</span>
+    </div>
+    <div class="sidebar-org"><div class="dot"></div>ZRC Associates</div>
+    <div class="sidebar-nav" id="sidebar-nav"></div>
+    <div style="flex:1"></div>
+    <div class="sidebar-user">
+      <div class="sidebar-avatar">AN</div>
+      <div>
+        <div class="sidebar-user-name">Apurv Nigam</div>
+        <div class="sidebar-user-email">apurv@zrc.com</div>
+        <div class="sidebar-user-role">OWNER</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main -->
+  <div class="main">
+    <div class="top-bar" id="top-bar"></div>
+    <div class="bulk-bar hidden" id="bulk-bar"></div>
+    <div class="content-row">
+      <div class="main-scroll" id="main-scroll"></div>
+      <div class="detail-panel" id="detail-panel"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Create Group Modal -->
+<div class="modal-overlay" id="create-group-modal">
+  <div class="modal">
+    <div class="modal-header"><div class="modal-title" id="create-group-title">Add Circle</div><button class="modal-close" onclick="closeModal('create-group-modal')">&times;</button></div>
+    <div class="modal-body">
+      <div class="form-group"><label class="form-label">Name</label><input class="form-input" id="create-group-name" placeholder="e.g., West India"></div>
+      <div class="form-group"><label class="form-label">Manager</label>
+        <select class="form-select" id="create-group-manager">
+          <option value="">Select a manager...</option>
+          <option>Rohit Gupta</option><option>Kavitha Reddy</option><option>Rahul Mehra</option><option>Priya Sharma</option><option>Senthil Kumar</option>
+        </select>
+      </div>
+      <div class="form-group hidden" id="create-group-parent-row"><label class="form-label">Parent</label><input class="form-input" id="create-group-parent" readonly style="background:var(--bg);color:var(--text-secondary)"></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('create-group-modal')">Cancel</button><button class="btn btn-primary" onclick="handleCreateGroup()">Create</button></div>
+  </div>
+</div>
+
+<!-- Create Job Modal -->
+<div class="modal-overlay" id="create-job-modal">
+  <div class="modal">
+    <div class="modal-header"><div class="modal-title">Create Job</div><button class="modal-close" onclick="closeModal('create-job-modal')">&times;</button></div>
+    <div class="modal-body">
+      <div class="form-group"><label class="form-label">Workflow Template</label><select class="form-select"><option>Monthly Tower PM</option><option>Quarterly Battery Check</option><option>Emergency Inspection</option></select></div>
+      <div class="form-group"><label class="form-label">Site</label><select class="form-select"><option>Kistampet Tower (T-187)</option><option>Jubilee Hills (T-201)</option><option>Jaipur Central (T-055)</option></select></div>
+      <div class="form-group"><label class="form-label">Assign To</label><select class="form-select"><option>Vikram Singh</option><option>Ravi Kumar</option><option>Suresh Yadav</option><option>Amit Patel</option></select></div>
+      <div class="form-group"><label class="form-label">Due Date</label><input type="date" class="form-input" value="2026-04-15"></div>
+      <div class="form-group"><label class="form-label">Instructions</label><textarea class="form-textarea" placeholder="Optional instructions..."></textarea></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-outline" onclick="closeModal('create-job-modal')">Cancel</button><button class="btn btn-primary" onclick="closeModal('create-job-modal');showToast('Job created')">Create Job</button></div>
+  </div>
+</div>
+
+<!-- Assign Technician Modal -->
+<div class="modal-overlay" id="assign-modal">
+  <div class="modal">
+    <div class="modal-header"><div class="modal-title">Assign Technician</div><button class="modal-close" onclick="closeModal('assign-modal')">&times;</button></div>
+    <div class="modal-body">
+      <input class="search-input" style="width:100%;margin-bottom:12px" placeholder="Search technicians...">
+      <div style="display:flex;flex-direction:column;gap:4px">
+        <div style="display:flex;align-items:center;gap:8px;padding:10px;border-radius:8px;cursor:pointer;background:var(--bg)" onclick="closeModal('assign-modal');clearSiteSelection();showToast('Technician assigned')">
+          <span class="sidebar-avatar" style="width:28px;height:28px;font-size:11px">VS</span>
+          <div><div style="font-size:12px;font-weight:600">Vikram Singh</div><div style="font-size:10px;color:var(--text-tertiary)">3 sites</div></div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;padding:10px;border-radius:8px;cursor:pointer;background:var(--bg)" onclick="closeModal('assign-modal');clearSiteSelection();showToast('Technician assigned')">
+          <span class="sidebar-avatar" style="width:28px;height:28px;font-size:11px">RK</span>
+          <div><div style="font-size:12px;font-weight:600">Ravi Kumar</div><div style="font-size:10px;color:var(--text-tertiary)">2 sites</div></div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;padding:10px;border-radius:8px;cursor:pointer;background:var(--bg)" onclick="closeModal('assign-modal');clearSiteSelection();showToast('Technician assigned')">
+          <span class="sidebar-avatar" style="width:28px;height:28px;font-size:11px">SY</span>
+          <div><div style="font-size:12px;font-weight:600">Suresh Yadav</div><div style="font-size:10px;color:var(--text-tertiary)">2 sites</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Move Group Modal -->
+<div class="modal-overlay" id="move-group-modal">
+  <div class="modal">
+    <div class="modal-header"><div class="modal-title">Move Group</div><button class="modal-close" onclick="closeModal('move-group-modal')">&times;</button></div>
+    <div class="modal-body">
+      <div style="font-size:13px;margin-bottom:4px">Moving <strong id="move-group-name"></strong></div>
+      <div style="font-size:12px;color:var(--text-secondary);margin-bottom:14px" id="move-group-info"></div>
+      <div class="form-group"><label class="form-label">Move under</label>
+        <select class="form-select" id="move-group-target">
+          <option value="">Select a parent group...</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('move-group-modal')">Cancel</button>
+      <button class="btn btn-primary" onclick="handleMoveGroup()">Move</button>
+    </div>
+  </div>
+</div>
+
+<!-- Move to Cluster Modal -->
+<div class="modal-overlay" id="move-to-cluster-modal">
+  <div class="modal">
+    <div class="modal-header"><div class="modal-title">Move Sites to Group</div><button class="modal-close" onclick="closeModal('move-to-cluster-modal')">&times;</button></div>
+    <div class="modal-body">
+      <div style="font-size:12px;color:var(--text-secondary);margin-bottom:14px">Select a leaf group to assign the selected sites to. Sites can only be placed in groups that have no sub-groups.</div>
+      <div class="form-group"><label class="form-label">Target Group</label>
+        <select class="form-select" id="move-cluster-target">
+          <option value="">Select a cluster...</option>
+        </select>
+      </div>
+      <div id="move-cluster-preview" style="font-size:12px;color:var(--text-secondary);padding:10px;background:var(--bg);border-radius:8px"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="closeModal('move-to-cluster-modal')">Cancel</button>
+      <button class="btn btn-primary" onclick="handleMoveToCluster()">Move Sites</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script src="js/data.js"></script>
+<script src="js/nav.js"></script>
+<script src="js/hierarchy.js"></script>
+<script src="js/sites.js"></script>
+<script src="js/dashboard.js"></script>
+<script src="js/projects.js"></script>
+<script src="js/jobs.js"></script>
+</body>
+</html>

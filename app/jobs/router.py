@@ -12,6 +12,7 @@ from app.jobs.schemas import (
     JobResponse,
     JobSubmitRequest,
     MyJobResponse,
+    PaginatedResponse,
     ReassignRequest,
     ReworkRequest,
 )
@@ -32,17 +33,35 @@ def _require_admin(ctx: UserContext) -> None:
 
 # --- Admin job endpoints ---
 
-@router.get("", response_model=list[JobResponse])
+@router.get("")
 async def list_jobs(
     workflow_id: UUID | None = None,
     site_id: UUID | None = None,
     group_id: UUID | None = None,
     status: str | None = None,
+    page: int = 1,
+    limit: int = 50,
     ctx: UserContext = Depends(get_user_context),
     db: AsyncSession = Depends(get_db),
 ):
     org_id = _require_org(ctx)
-    return await service.list_jobs(db, org_id, ctx.user_id, ctx.role, workflow_id, site_id, status, group_id)
+    if limit > 100:
+        limit = 100
+    if page < 1:
+        page = 1
+    return await service.list_jobs(db, org_id, ctx.user_id, ctx.role, workflow_id, site_id, status, group_id, page, limit)
+
+
+@router.get("/stats")
+async def get_job_stats(
+    workflow_id: UUID | None = None,
+    site_id: UUID | None = None,
+    group_id: UUID | None = None,
+    ctx: UserContext = Depends(get_user_context),
+    db: AsyncSession = Depends(get_db),
+):
+    org_id = _require_org(ctx)
+    return await service.get_job_stats(db, org_id, ctx.user_id, ctx.role, workflow_id, site_id, group_id)
 
 
 @router.post("", response_model=JobResponse, status_code=201)

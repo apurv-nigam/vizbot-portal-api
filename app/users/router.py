@@ -270,8 +270,11 @@ async def update_member_role(
 ):
     if ctx.org_id is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No organization found.")
-    if ctx.role != "owner":
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only org owner can change roles.")
+    if ctx.role not in ("owner", "admin"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only org owner or admin can change roles.")
+    # Admins can only set member/admin, not owner
+    if ctx.role == "admin" and body.role == "owner":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only org owner can promote to owner.")
     if body.role not in ("owner", "admin", "member"):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Role must be owner, admin, or member.")
 

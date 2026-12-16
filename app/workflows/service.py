@@ -10,7 +10,9 @@ from app.workflows.schemas import WorkflowCreate, WorkflowUpdate
 
 # --- Workflow service ---
 
-async def list_workflows(db: AsyncSession, org_id: UUID) -> list[dict]:
+async def list_workflows(
+    db: AsyncSession, org_id: UUID, project_id: UUID | None = None
+) -> list[dict]:
     job_count_subq = (
         select(Job.workflow_id, func.count(Job.id).label("job_count"))
         .where(Job.org_id == org_id)
@@ -18,12 +20,15 @@ async def list_workflows(db: AsyncSession, org_id: UUID) -> list[dict]:
         .subquery()
     )
 
-    result = await db.execute(
+    query = (
         select(Workflow, job_count_subq.c.job_count)
         .outerjoin(job_count_subq, Workflow.id == job_count_subq.c.workflow_id)
         .where(Workflow.org_id == org_id)
-        .order_by(Workflow.created_at.desc())
     )
+    if project_id:
+        query = query.where(Workflow.project_id == project_id)
+
+    result = await db.execute(query.order_by(Workflow.created_at.desc()))
 
     workflows = []
     for wf, job_count in result.all():
@@ -32,6 +37,7 @@ async def list_workflows(db: AsyncSession, org_id: UUID) -> list[dict]:
         workflows.append({
             "id": wf.id,
             "org_id": wf.org_id,
+            "project_id": wf.project_id,
             "name": wf.name,
             "description": wf.description,
             "asset_type": wf.asset_type,
@@ -79,6 +85,7 @@ async def get_workflow(
     return {
         "id": wf.id,
         "org_id": wf.org_id,
+        "project_id": wf.project_id,
         "name": wf.name,
         "description": wf.description,
         "asset_type": wf.asset_type,
@@ -96,6 +103,7 @@ async def create_workflow(
 ) -> dict:
     wf = Workflow(
         org_id=org_id,
+        project_id=data.project_id,
         name=data.name,
         description=data.description,
         asset_type=data.asset_type,

@@ -9,6 +9,7 @@ class WorkflowCreate(BaseModel):
     name: str
     description: str | None = None
     asset_type: str = "image"
+    project_id: UUID | None = None
 
 
 class WorkflowUpdate(BaseModel):
@@ -16,11 +17,13 @@ class WorkflowUpdate(BaseModel):
     description: str | None = None
     asset_type: str | None = None
     capture_config: dict[str, Any] | None = None
+    project_id: UUID | None = None
 
 
 class WorkflowResponse(BaseModel):
     id: UUID
     org_id: UUID
+    project_id: UUID | None = None
     name: str
     description: str | None
     asset_type: str

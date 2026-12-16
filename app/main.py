@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from mangum import Mangum
 
 from app.annotations.router import router as annotations_router
@@ -14,6 +15,10 @@ from app.db import get_db
 from fastapi import Depends
 
 app = FastAPI(title="Vizbot API", version="0.1.0")
+
+# Lambda can return at most 6 MB. A worker with thousands of jobs gets a bigger list
+# than that, so responses are gzipped (apps and browsers unpack them by themselves).
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 app.add_middleware(
     CORSMiddleware,

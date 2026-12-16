@@ -1,6 +1,6 @@
 # Vizbot — API Specification
 
-**Base URL:** `http://localhost:8000/api/v1` (dev) | `https://<lambda-url>/api/v1` (prod)
+**Base URL:** `http://localhost:8000/api/v1` (dev) | `https://873b80nvlg.execute-api.eu-west-1.amazonaws.com/api/v1` (prod)
 
 **Auth:** Bearer token from Auth0 on every request (except `GET /invitations/:id/details`).
 ```

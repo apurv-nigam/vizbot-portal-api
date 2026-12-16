@@ -48,11 +48,12 @@ async def _get_group_role(db: AsyncSession, group_id: UUID, user_id: UUID) -> st
 
 @router.get("", response_model=list[GroupResponse])
 async def list_groups(
+    is_project: bool | None = None,
     ctx: UserContext = Depends(get_user_context),
     db: AsyncSession = Depends(get_db),
 ):
     org_id = _require_org(ctx)
-    return await service.list_groups(db, org_id, ctx.user_id, ctx.role)
+    return await service.list_groups(db, org_id, ctx.user_id, ctx.role, is_project=is_project)
 
 
 @router.post("", response_model=GroupResponse, status_code=201)

@@ -17,6 +17,8 @@ class SiteCreate(BaseModel):
 
 
 class SiteUpdate(BaseModel):
+    address: str | None = None
+    remarks: str | None = None
     name: str | None = None
     code: str | None = None
     state: str | None = None
@@ -26,6 +28,14 @@ class SiteUpdate(BaseModel):
     site_type: str | None = None
     technician_id: UUID | None = None
     metadata: dict[str, Any] | None = None
+
+
+class SiteAssetItem(BaseModel):
+    category: str
+    make: str | None = None
+    capacity: float | None = None
+    unit: str | None = None
+    quantity: int
 
 
 class SiteResponse(BaseModel):
@@ -41,7 +51,11 @@ class SiteResponse(BaseModel):
     site_type: str | None
     technician_id: UUID | None = None
     technician_name: str | None = None
+    address: str | None = None
+    remarks: str | None = None
     metadata: dict[str, Any] | None = None
+    # Equipment at the site. Only filled when one site is fetched, not in lists.
+    assets: list[SiteAssetItem] | None = None
     created_at: datetime
     updated_at: datetime
 

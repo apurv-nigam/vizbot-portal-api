@@ -10,13 +10,19 @@ from app.images.models import Image
 from app.workflows.service import get_workflow
 
 
+_s3_client = None
+
+
 def _get_s3_client():
-    settings = get_settings()
-    session = boto3.Session(
-        profile_name=settings.aws_profile or None,
-        region_name=settings.aws_region,
-    )
-    return session.client("s3", config=Config(signature_version="s3v4", s3={"addressing_style": "path"}))
+    global _s3_client
+    if _s3_client is None:
+        settings = get_settings()
+        session = boto3.Session(
+            profile_name=settings.aws_profile or None,
+            region_name=settings.aws_region,
+        )
+        _s3_client = session.client("s3", config=Config(signature_version="s3v4", s3={"addressing_style": "path"}))
+    return _s3_client
 
 
 def generate_view_url(s3_key: str, expires_in: int = 3600) -> str:

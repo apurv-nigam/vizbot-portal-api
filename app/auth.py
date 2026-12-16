@@ -54,6 +54,9 @@ async def get_current_user(
             algorithms=["RS256"],
             audience=settings.auth0_audience,
             issuer=f"https://{settings.auth0_domain}/",
+            # Allow for small clock differences with Auth0; without this a token used
+            # within a second or two of being issued fails the iat check on a slow clock.
+            leeway=30,
         )
     except jwt.ExpiredSignatureError:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token expired")

@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from sqlalchemy import or_
 
-from app.workflows.models import Site
+from app.workflows.models import AssetType, Site, SiteAsset
 from app.groups.models import Group, GroupMember
 from app.users.models import User
 from app.sites.schemas import SiteCreate, SiteUpdate, SiteTransfer
@@ -109,7 +109,19 @@ async def get_site(db: AsyncSession, site_id: UUID, org_id: UUID, user_id: UUID,
         if not site.group_id or site.group_id not in visible:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "You don't have access to this site.")
 
-    return _site_dict(site, tech_name)
+    data = _site_dict(site, tech_name)
+    assets = await db.execute(
+        select(AssetType.category, AssetType.make, AssetType.capacity, AssetType.unit, SiteAsset.quantity)
+        .join(SiteAsset, SiteAsset.asset_type_id == AssetType.id)
+        .where(SiteAsset.site_id == site.id)
+        .order_by(AssetType.category, AssetType.make, AssetType.capacity)
+    )
+    data["assets"] = [
+        {"category": r.category, "make": r.make, "capacity": float(r.capacity) if r.capacity is not None else None,
+         "unit": r.unit, "quantity": r.quantity}
+        for r in assets
+    ]
+    return data
 
 
 async def create_site(

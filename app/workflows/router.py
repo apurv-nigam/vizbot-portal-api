@@ -24,11 +24,12 @@ def _require_admin(ctx: UserContext) -> None:
 
 @router.get("", response_model=list[WorkflowResponse])
 async def list_workflows(
+    project_id: UUID | None = None,
     ctx: UserContext = Depends(get_user_context),
     db: AsyncSession = Depends(get_db),
 ):
     org_id = _require_org(ctx)
-    return await service.list_workflows(db, org_id)
+    return await service.list_workflows(db, org_id, project_id)
 
 
 @router.post("", response_model=WorkflowResponse, status_code=201)

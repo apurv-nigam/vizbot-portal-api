@@ -13,7 +13,7 @@ from app.scoping import get_visible_group_ids
 
 # --- Group service ---
 
-async def list_groups(db: AsyncSession, org_id: UUID, user_id: UUID, role: str) -> list[dict]:
+async def list_groups(db: AsyncSession, org_id: UUID, user_id: UUID, role: str, is_project: bool | None = None) -> list[dict]:
     member_subq = (
         select(GroupMember.group_id, func.count(GroupMember.id).label("member_count"))
         .group_by(GroupMember.group_id)
@@ -52,6 +52,9 @@ async def list_groups(db: AsyncSession, org_id: UUID, user_id: UUID, role: str) 
             return []
         query = query.where(Group.id.in_(visible))
 
+    if is_project is not None:
+        query = query.where(Group.is_project == is_project)
+
     result = await db.execute(query.order_by(Group.name))
     return [
         {
@@ -60,6 +63,8 @@ async def list_groups(db: AsyncSession, org_id: UUID, user_id: UUID, role: str) 
             "parent_id": g.parent_id,
             "name": g.name,
             "category": g.category,
+            "is_project": g.is_project,
+            "opcos": g.opcos or [],
             "manager_id": g.manager_id,
             "manager_name": mn,
             "created_by": g.created_by,
@@ -121,6 +126,8 @@ async def get_group(db: AsyncSession, group_id: UUID, org_id: UUID, user_id: UUI
         "parent_id": group.parent_id,
         "name": group.name,
         "category": group.category,
+        "is_project": group.is_project,
+        "opcos": group.opcos or [],
         "manager_id": group.manager_id,
         "manager_name": manager_name,
         "created_by": group.created_by,
@@ -161,7 +168,7 @@ async def create_group(
     db: AsyncSession, org_id: UUID, user_id: UUID, data: GroupCreate
 ) -> dict:
     await _validate_category(db, org_id, data.category)
-    group = Group(org_id=org_id, name=data.name, parent_id=data.parent_id, category=data.category, manager_id=data.manager_id, created_by=user_id)
+    group = Group(org_id=org_id, name=data.name, parent_id=data.parent_id, category=data.category, is_project=data.is_project, manager_id=data.manager_id, created_by=user_id)
     db.add(group)
     await db.commit()
     await db.refresh(group)
@@ -208,19 +215,78 @@ async def delete_group(db: AsyncSession, group_id: UUID, org_id: UUID) -> None:
     group = result.scalar_one_or_none()
     if not group:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Group not found")
+
+    # Check all dependencies
+    reasons = []
+
+    result = await db.execute(
+        select(func.count(Group.id)).where(Group.parent_id == group_id)
+    )
+    child_count = result.scalar() or 0
+    if child_count:
+        reasons.append({"type": "child_groups", "count": child_count})
+
     result = await db.execute(
         select(func.count(Site.id)).where(Site.group_id == group_id)
     )
-    if (result.scalar() or 0) > 0:
+    site_count = result.scalar() or 0
+    if site_count:
+        reasons.append({"type": "sites", "count": site_count})
+
+    result = await db.execute(
+        select(func.count(GroupMember.id)).where(GroupMember.group_id == group_id)
+    )
+    member_count = result.scalar() or 0
+    if member_count:
+        reasons.append({"type": "members", "count": member_count})
+
+    from app.workflows.models import Workflow
+    result = await db.execute(
+        select(func.count(Workflow.id)).where(Workflow.project_id == group_id)
+    )
+    workflow_count = result.scalar() or 0
+    if workflow_count:
+        reasons.append({"type": "workflows", "count": workflow_count})
+
+    if reasons:
+        parts = []
+        for r in reasons:
+            parts.append(f"{r['count']} {r['type'].replace('_', ' ')}")
+        detail = f"Cannot delete group. It has {', '.join(parts)}. Remove them first."
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            "Cannot delete group with sites. Transfer or delete sites first.",
+            detail={"detail": detail, "reasons": reasons},
         )
+
     await db.delete(group)
     await db.commit()
 
 
 # --- Group member service ---
+
+async def _find_project_ancestor(db: AsyncSession, group_id: UUID, org_id: UUID) -> UUID | None:
+    """Walk up the group tree to find the project ancestor (is_project=True). Returns None if group is itself a project or has no project ancestor."""
+    result = await db.execute(
+        select(Group).where(Group.id == group_id, Group.org_id == org_id)
+    )
+    group = result.scalar_one_or_none()
+    if not group:
+        return None
+    if group.is_project:
+        return None  # this IS the project — no parent project to check
+
+    # Walk up
+    current = group
+    while current.parent_id:
+        result = await db.execute(select(Group).where(Group.id == current.parent_id))
+        parent = result.scalar_one_or_none()
+        if not parent:
+            break
+        if parent.is_project:
+            return parent.id
+        current = parent
+    return None
+
 
 async def add_member(
     db: AsyncSession, group_id: UUID, org_id: UUID, data: GroupMemberAdd
@@ -228,7 +294,8 @@ async def add_member(
     result = await db.execute(
         select(Group).where(Group.id == group_id, Group.org_id == org_id)
     )
-    if result.scalar_one_or_none() is None:
+    group = result.scalar_one_or_none()
+    if group is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Group not found")
 
     result = await db.execute(
@@ -236,6 +303,16 @@ async def add_member(
     )
     if result.scalar_one_or_none() is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "User not in this organization")
+
+    # If this is a non-project group, check that user is in the parent project first
+    if not group.is_project:
+        project_id = await _find_project_ancestor(db, group_id, org_id)
+        if project_id:
+            result = await db.execute(
+                select(GroupMember).where(GroupMember.group_id == project_id, GroupMember.user_id == data.user_id)
+            )
+            if result.scalar_one_or_none() is None:
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, "User must be a member of the project first.")
 
     result = await db.execute(
         select(GroupMember).where(GroupMember.group_id == group_id, GroupMember.user_id == data.user_id)

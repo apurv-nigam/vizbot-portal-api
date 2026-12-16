@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class SiteCreate(BaseModel):
@@ -31,11 +31,43 @@ class SiteUpdate(BaseModel):
 
 
 class SiteAssetItem(BaseModel):
+    asset_type_id: UUID | None = None
     category: str
     make: str | None = None
     capacity: float | None = None
     unit: str | None = None
     quantity: int
+
+
+class AssetTypeCreate(BaseModel):
+    category: str = Field(min_length=1, max_length=100)
+    make: str | None = Field(default=None, max_length=100)
+    capacity: float | None = Field(default=None, ge=0, lt=100_000_000)
+    unit: str | None = Field(default=None, max_length=20)
+
+
+class AssetTypeResponse(BaseModel):
+    id: UUID
+    category: str
+    make: str | None = None
+    capacity: float | None = None
+    unit: str | None = None
+    # How many sites have this equipment; it can only be deleted when this is 0.
+    site_count: int = 0
+
+
+class SiteInventoryItem(BaseModel):
+    asset_type_id: UUID
+    quantity: int = Field(ge=1, le=100_000)
+
+
+class SiteInventoryUpdate(BaseModel):
+    """The full equipment list of a site, picked from the organization's equipment list.
+    Items left out are removed from the site."""
+    items: list[SiteInventoryItem] = Field(max_length=200)
+    # Saved together with the list when sent; left alone when omitted.
+    address: str | None = None
+    remarks: str | None = None
 
 
 class SiteResponse(BaseModel):

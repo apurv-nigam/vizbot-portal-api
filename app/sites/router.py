@@ -6,7 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import UserContext, get_user_context
 from app.db import get_db
 from app.sites import service
-from app.sites.schemas import SiteCreate, SiteResponse, SiteTransfer, SiteUpdate
+from app.sites.schemas import (
+    AssetTypeCreate, AssetTypeResponse, SiteCreate, SiteInventoryUpdate, SiteResponse, SiteTransfer, SiteUpdate,
+)
 
 router = APIRouter(prefix="/sites", tags=["sites"])
 group_sites_router = APIRouter(prefix="/groups", tags=["sites"])
@@ -35,6 +37,40 @@ async def list_all_sites(
     return await service.list_all_sites(db, org_id, ctx.user_id, ctx.role, state, district, site_type, search, assigned, group_id)
 
 
+# The asset-type routes are declared before "/{site_id}" so "asset-types" is not read as a site id.
+@router.get("/asset-types", response_model=list[AssetTypeResponse])
+async def list_asset_types(
+    ctx: UserContext = Depends(get_user_context),
+    db: AsyncSession = Depends(get_db),
+):
+    org_id = _require_org(ctx)
+    return await service.list_asset_types(db, org_id)
+
+
+@router.post("/asset-types", response_model=AssetTypeResponse, status_code=201)
+async def create_asset_type(
+    data: AssetTypeCreate,
+    ctx: UserContext = Depends(get_user_context),
+    db: AsyncSession = Depends(get_db),
+):
+    org_id = _require_org(ctx)
+    if ctx.role not in ("owner", "admin"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin access required.")
+    return await service.create_asset_type(db, org_id, data)
+
+
+@router.delete("/asset-types/{asset_type_id}", status_code=204)
+async def delete_asset_type(
+    asset_type_id: UUID,
+    ctx: UserContext = Depends(get_user_context),
+    db: AsyncSession = Depends(get_db),
+):
+    org_id = _require_org(ctx)
+    if ctx.role not in ("owner", "admin"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin access required.")
+    await service.delete_asset_type(db, asset_type_id, org_id)
+
+
 @router.get("/{site_id}", response_model=SiteResponse)
 async def get_site(
     site_id: UUID,
@@ -56,6 +92,19 @@ async def update_site(
     if ctx.role not in ("owner", "admin"):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin access required.")
     return await service.update_site(db, site_id, org_id, data)
+
+
+@router.put("/{site_id}/inventory", response_model=SiteResponse)
+async def replace_site_inventory(
+    site_id: UUID,
+    data: SiteInventoryUpdate,
+    ctx: UserContext = Depends(get_user_context),
+    db: AsyncSession = Depends(get_db),
+):
+    org_id = _require_org(ctx)
+    if ctx.role not in ("owner", "admin"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin access required.")
+    return await service.replace_site_inventory(db, site_id, org_id, ctx.user_id, ctx.role, data)
 
 
 @router.delete("/{site_id}", status_code=204)

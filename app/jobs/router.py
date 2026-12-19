@@ -1,3 +1,4 @@
+import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -6,16 +7,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import UserContext, get_user_context
 from app.db import get_db
 from app.jobs import service
+from app.jobs.purge import purge_deleted_jobs
 from app.jobs.schemas import (
     BulkJobCreate,
     JobCreate,
     JobResponse,
+    JobsDelete,
+    JobsDeleted,
     JobSubmitRequest,
     MyJobResponse,
     PaginatedResponse,
     ReassignRequest,
     ReworkRequest,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -29,6 +35,16 @@ def _require_org(ctx: UserContext) -> UUID:
 def _require_admin(ctx: UserContext) -> None:
     if ctx.role not in ("owner", "admin"):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin access required.")
+
+
+async def _purge_old_copies(db: AsyncSession, org_id: UUID) -> None:
+    """Deleting jobs is also when copies past their keep-time are cleared for good.
+    A problem here must never fail the delete the person asked for."""
+    try:
+        await purge_deleted_jobs(db, org_id)
+    except Exception:
+        logger.exception("Clearing old deleted jobs failed")
+        await db.rollback()
 
 
 # --- Admin job endpoints ---
@@ -117,6 +133,32 @@ async def get_job(
 ):
     org_id = _require_org(ctx)
     return await service.get_job(db, job_id, org_id, ctx.user_id, ctx.role)
+
+
+@router.post("/bulk-delete", response_model=JobsDeleted)
+async def delete_jobs(
+    data: JobsDelete,
+    ctx: UserContext = Depends(get_user_context),
+    db: AsyncSession = Depends(get_db),
+):
+    org_id = _require_org(ctx)
+    _require_admin(ctx)
+    deleted = await service.delete_jobs(db, org_id, ctx.user_id, data.job_ids)
+    await _purge_old_copies(db, org_id)
+    return {"deleted": deleted}
+
+
+@router.delete("/{job_id}", status_code=204)
+async def delete_job(
+    job_id: UUID,
+    ctx: UserContext = Depends(get_user_context),
+    db: AsyncSession = Depends(get_db),
+):
+    org_id = _require_org(ctx)
+    _require_admin(ctx)
+    if not await service.delete_jobs(db, org_id, ctx.user_id, [job_id]):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    await _purge_old_copies(db, org_id)
 
 
 @router.post("/{job_id}/review", response_model=JobResponse)

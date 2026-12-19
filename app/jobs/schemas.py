@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any, Generic, TypeVar
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 T = TypeVar("T")
 
@@ -88,3 +88,11 @@ class BulkJobCreate(BaseModel):
     due_date: datetime | None = None
     instructions: str | None = None
     site_ids: list[UUID] | None = None
+
+
+class JobsDelete(BaseModel):
+    job_ids: list[UUID] = Field(min_length=1, max_length=500)
+
+
+class JobsDeleted(BaseModel):
+    deleted: int

@@ -116,3 +116,17 @@ class Job(Base):
     updated_at: Mapped[datetime] = mapped_column(
         default=datetime.utcnow, onupdate=datetime.utcnow
     )
+
+
+class DeletedJob(Base):
+    """A copy of each job taken at the moment it is deleted, so a mistaken delete can be put back by hand.
+    Photos stay in storage; the copy still holds their keys."""
+
+    __tablename__ = "deleted_jobs"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)  # the job's own id
+    org_id: Mapped[UUID] = mapped_column(index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    data: Mapped[dict] = mapped_column(JSONB)  # the whole jobs row
+    deleted_by: Mapped[UUID] = mapped_column()
+    deleted_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)

@@ -2,12 +2,13 @@ from datetime import datetime
 from uuid import UUID
 
 from fastapi import HTTPException, status
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from sqlalchemy import or_
 
-from app.workflows.models import Job, Workflow, Site
+from app.workflows.models import DeletedJob, Job, Workflow, Site
 from app.groups.models import GroupMember
 from app.jobs.schemas import BulkJobCreate, JobCreate, JobSubmitRequest, ReassignRequest, ReworkRequest
 from app.users.models import OrgMember, User
@@ -512,3 +513,21 @@ async def submit_job(
     await db.commit()
     await db.refresh(job)
     return _my_job_dict(job, wf)
+
+
+async def delete_jobs(db: AsyncSession, org_id: UUID, user_id: UUID, job_ids: list[UUID]) -> int:
+    """Delete the given jobs of this organization and return how many were deleted.
+
+    A copy of each job (answers included) is kept in deleted_jobs first, and photos are left in
+    storage, so a job deleted by mistake can still be put back by hand. Ids that are not jobs of
+    this organization are ignored.
+    """
+    jobs = (await db.execute(
+        select(Job).where(Job.org_id == org_id, Job.id.in_(set(job_ids)))
+    )).scalars().all()
+    for job in jobs:
+        row = {c.key: getattr(job, c.key) for c in Job.__table__.columns}
+        db.add(DeletedJob(id=job.id, org_id=org_id, title=job.title, data=jsonable_encoder(row), deleted_by=user_id))
+        await db.delete(job)
+    await db.commit()
+    return len(jobs)

@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     database_url: str = ""
     database_url_unpooled: str = ""
     s3_bucket: str = ""
+    # Secrets Manager name of the Auth0 machine app that registers admin-added users.
+    auth0_user_admin_secret: str = "dev/annotation-saas/auth0-user-admin"
     brevo_secret_arn: str = ""
     frontend_url: str = "http://localhost:5173"
     environment: str = "dev"

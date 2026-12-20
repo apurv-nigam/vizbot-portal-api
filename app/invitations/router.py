@@ -1,7 +1,8 @@
+import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import UserContext, get_current_user, get_user_context
@@ -9,12 +10,17 @@ from app.db import get_db
 from app.email.service import send_invitation_email
 from app.invitations.schemas import (
     AcceptInvitationResponse,
+    AddUserRequest,
+    AddUserResponse,
+    NewUserRole,
     InvitationDetailsResponse,
     InvitationResponse,
     InviteRequest,
 )
 from app.invitations.service import accept_invitation, create_invitation
 from app.users.models import OrgMember, Organization, User
+
+logger = logging.getLogger(__name__)
 
 invite_router = APIRouter(prefix="/org", tags=["org"])
 invitations_router = APIRouter(prefix="/invitations", tags=["invitations"])
@@ -177,3 +183,68 @@ async def accept_invite(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
 
     return AcceptInvitationResponse(**data)
+
+
+@invite_router.post("/users", response_model=AddUserResponse, status_code=201)
+async def add_user(
+    body: AddUserRequest,
+    ctx: UserContext = Depends(get_user_context),
+    db: AsyncSession = Depends(get_db),
+):
+    """Add a person directly: no invitation to accept. They sign in with an emailed code
+    (or a password they set with "Forgot password"), and land straight in the organisation."""
+    import asyncio
+
+    from app.auth0_admin import register_user
+    from app.groups.models import Group, GroupMember
+
+    if ctx.role not in ("owner", "admin"):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only owners and admins can add users.")
+
+    project = None
+    if body.role != NewUserRole.admin:
+        if not body.project_id:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Choose the project for this manager or technician.")
+        project = (await db.execute(
+            select(Group).where(Group.id == body.project_id, Group.org_id == ctx.org_id, Group.parent_id.is_(None))
+        )).scalar_one_or_none()
+        if project is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found.")
+
+    user = (await db.execute(select(User).where(func.lower(User.email) == body.email))).scalar_one_or_none()
+    if user is not None:
+        member = (await db.execute(select(OrgMember).where(OrgMember.user_id == user.id))).scalar_one_or_none()
+        if member is not None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "This person already has an account in your organization."
+                if member.org_id == ctx.org_id else "This email already belongs to another organization.",
+            )
+    else:
+        # Linked to their real login the first time they sign in with this email.
+        user = User(auth0_id=f"pending|{body.email}", email=body.email, name=body.name)
+        db.add(user)
+        await db.flush()
+
+    db.add(OrgMember(
+        org_id=ctx.org_id, user_id=user.id,
+        role="admin" if body.role == NewUserRole.admin else "member",
+        invited_by=ctx.user_id,
+    ))
+    if project is not None:
+        db.add(GroupMember(
+            group_id=project.id, user_id=user.id,
+            role="admin" if body.role == NewUserRole.manager else "surveyor",
+        ))
+    await db.flush()
+
+    # Register the email with Auth0 before saving, so nobody is added who then can't sign in.
+    try:
+        await asyncio.to_thread(register_user, body.email, body.name)
+    except Exception:
+        logger.exception("Could not register %s with Auth0", body.email)
+        await db.rollback()
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not set up sign-in for this person. Try again.")
+    await db.commit()
+
+    return AddUserResponse(user_id=user.id, name=body.name, email=body.email, role=body.role, project_id=body.project_id)

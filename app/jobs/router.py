@@ -113,6 +113,16 @@ async def list_my_jobs(
     return await service.list_my_jobs(db, ctx.user_id)
 
 
+@router.post("/{job_id}/start", response_model=MyJobResponse)
+async def start_job(
+    job_id: UUID,
+    ctx: UserContext = Depends(get_user_context),
+    db: AsyncSession = Depends(get_db),
+):
+    """The assigned technician has started work: pending → in_progress."""
+    return await service.start_job(db, job_id, ctx.user_id)
+
+
 @router.post("/{job_id}/submit", response_model=MyJobResponse)
 async def submit_job(
     job_id: UUID,

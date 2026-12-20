@@ -492,6 +492,29 @@ async def get_my_job(db: AsyncSession, job_id: UUID, user_id: UUID) -> dict:
     return _my_job_dict(job, wf)
 
 
+async def start_job(db: AsyncSession, job_id: UUID, user_id: UUID) -> dict:
+    """Mark a job as started by its assigned technician (pending → in_progress).
+
+    Safe to call more than once: a job that has already started or been submitted
+    is returned unchanged, so the field app can retry it after being offline.
+    """
+    result = await db.execute(
+        select(Job, Workflow)
+        .join(Workflow, Job.workflow_id == Workflow.id)
+        .where(Job.id == job_id, Job.assigned_to == user_id)
+    )
+    row = result.one_or_none()
+    if not row:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
+    job, wf = row
+
+    if job.status == "pending":
+        job.status = "in_progress"
+        await db.commit()
+        await db.refresh(job)
+    return _my_job_dict(job, wf)
+
+
 async def submit_job(
     db: AsyncSession, job_id: UUID, user_id: UUID, data: JobSubmitRequest
 ) -> dict:

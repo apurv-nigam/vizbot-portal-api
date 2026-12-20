@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from datetime import datetime
 from uuid import UUID
 
@@ -9,10 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import or_
 
 from app.workflows.models import DeletedJob, Job, Workflow, Site
-from app.groups.models import GroupMember
+from app.groups.models import Group, GroupMember
 from app.jobs.schemas import BulkJobCreate, JobCreate, JobSubmitRequest, ReassignRequest, ReworkRequest
 from app.users.models import OrgMember, User
 from app.scoping import get_visible_group_ids, get_admin_group_ids
+from app.config import get_settings
+from app.email.service import send_job_created_emails, send_job_submitted_email
+
+logger = logging.getLogger(__name__)
 
 
 async def _site_in_visible_groups(db: AsyncSession, site_id: UUID, visible_group_ids: list[UUID]) -> bool:
@@ -261,9 +267,11 @@ async def create_job(
     result = await db.execute(
         select(Workflow).where(Workflow.id == data.workflow_id, Workflow.org_id == org_id)
     )
-    if result.scalar_one_or_none() is None:
+    workflow = result.scalar_one_or_none()
+    if workflow is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Workflow not found")
 
+    site = None
     site_name = None
     if data.site_id:
         result = await db.execute(
@@ -295,12 +303,99 @@ async def create_job(
     result = await db.execute(select(User).where(User.id == job.assigned_to))
     user = result.scalar_one()
 
+    await _email_job_created(db, job, workflow, site, user)
+
     return {
         **{c.key: getattr(job, c.key) for c in Job.__table__.columns},
         "site_name": site_name,
         "assigned_to_name": user.name,
         "assigned_to_email": user.email,
     }
+
+
+async def _project_of(db: AsyncSession, group_id: UUID | None) -> Group | None:
+    """The top-level group (the project) that this group sits in."""
+    group = None
+    seen = set()
+    while group_id and group_id not in seen:
+        seen.add(group_id)
+        group = (await db.execute(select(Group).where(Group.id == group_id))).scalar_one_or_none()
+        if group is None:
+            return None
+        group_id = group.parent_id
+    return group
+
+
+async def _job_people(db: AsyncSession, job: Job, site: Site | None, technician_id: UUID):
+    """Who to tell about a job: the project manager, and the job's creator if someone else.
+
+    Returns (managers as [{"email", "name"}], creator User or None, link to the job in the portal).
+    The technician is never in the managers list.
+    """
+    project = await _project_of(db, site.group_id) if site else None
+    ids = [i for i in {project.manager_id if project else None, job.created_by} if i]
+    people = {u.id: u for u in (await db.execute(select(User).where(User.id.in_(ids)))).scalars()} if ids else {}
+    managers = [
+        {"email": u.email, "name": u.name or u.email}
+        for u in people.values()
+        if u.email and u.id != technician_id
+    ]
+    frontend = get_settings().frontend_url
+    job_url = f"{frontend}/projects/{project.id}/jobs/{job.id}" if project else frontend
+    return managers, people.get(job.created_by), job_url
+
+
+def _site_label(site: Site | None) -> str | None:
+    if not site:
+        return None
+    return f"{site.name} ({site.code})" if site.code else site.name
+
+
+def _day(d: datetime | None) -> str | None:
+    return f"{d.day} {d.strftime('%b %Y')}" if d else None
+
+
+async def _email_job_created(db: AsyncSession, job: Job, workflow: Workflow, site: Site | None, technician: User):
+    """Email the technician and the managers about a new job.
+
+    The job is already saved, so a failure here is logged and never fails the request.
+    """
+    try:
+        managers, creator, job_url = await _job_people(db, job, site, technician.id)
+        await asyncio.to_thread(
+            send_job_created_emails,
+            technician={"email": technician.email, "name": technician.name or technician.email},
+            managers=managers,
+            site=_site_label(site),
+            task=workflow.name,
+            due=_day(job.due_date),
+            instructions=job.instructions,
+            created_by=(creator.name or creator.email) if creator else "Your manager",
+            job_url=job_url,
+        )
+    except Exception:
+        logger.exception("Could not send the emails for new job %s", job.id)
+
+
+async def _email_job_submitted(db: AsyncSession, job: Job, workflow: Workflow):
+    """Email the managers that the technician has submitted the job. Never fails the request."""
+    try:
+        site = (await db.execute(select(Site).where(Site.id == job.site_id))).scalar_one_or_none() if job.site_id else None
+        technician = (await db.execute(select(User).where(User.id == job.assigned_to))).scalar_one()
+        managers, _, job_url = await _job_people(db, job, site, technician.id)
+        if not managers:
+            return
+        await asyncio.to_thread(
+            send_job_submitted_email,
+            managers=managers,
+            technician=technician.name or technician.email,
+            site=_site_label(site),
+            task=workflow.name,
+            due=_day(job.due_date),
+            job_url=job_url,
+        )
+    except Exception:
+        logger.exception("Could not send the submitted email for job %s", job.id)
 
 
 async def bulk_create_jobs(
@@ -535,6 +630,7 @@ async def submit_job(
     job.status = "submitted"
     await db.commit()
     await db.refresh(job)
+    await _email_job_submitted(db, job, wf)
     return _my_job_dict(job, wf)
 
 

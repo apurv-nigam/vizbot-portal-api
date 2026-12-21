@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import UserContext, get_current_user, get_user_context
+from app.scoping import expand_descendants, get_all_groups_info
 from app.db import get_db
 from app.email.service import send_invitation_email
 from app.invitations.schemas import (
@@ -232,10 +233,12 @@ async def add_user(
         invited_by=ctx.user_id,
     ))
     if project is not None:
-        db.add(GroupMember(
-            group_id=project.id, user_id=user.id,
-            role="admin" if body.role == NewUserRole.manager else "surveyor",
-        ))
+        # The project and every circle (group) inside it: only members of a site's
+        # circle can be its technician or be given its jobs.
+        group_role = "admin" if body.role == NewUserRole.manager else "surveyor"
+        group_ids = expand_descendants([project.id], await get_all_groups_info(db, ctx.org_id))
+        for group_id in group_ids:
+            db.add(GroupMember(group_id=group_id, user_id=user.id, role=group_role))
     await db.flush()
 
     # Register the email with Auth0 before saving, so nobody is added who then can't sign in.

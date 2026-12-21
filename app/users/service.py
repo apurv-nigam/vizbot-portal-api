@@ -82,6 +82,7 @@ async def sync_user(
 
     return {
         "user_id": user.id,
+        "name": user.name,
         "org_id": org_id,
         "org_name": org_name,
         "role": role,

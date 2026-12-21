@@ -8,6 +8,7 @@ from app.invitations.schemas import PendingInvitation
 
 class AuthSyncResponse(BaseModel):
     user_id: UUID
+    name: str | None = None
     org_id: UUID | None
     org_name: str | None
     role: str | None
